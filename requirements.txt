@@ -1,0 +1,3 @@
+-r wardip/requirements.txt
+streamlit>=1.50,<2
+tzdata
