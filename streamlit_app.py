@@ -4,6 +4,7 @@ import base64
 import os
 import sys
 from datetime import datetime
+from html import escape
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -30,34 +31,101 @@ STARTUP_REGISTRATION_PAGE = "Registo de participantes"
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
-def header() -> None:
+def apply_styles() -> None:
+    st.html("""
+        <style>
+          .stMainBlockContainer {max-width: 1380px; padding-top: 4.1rem; padding-bottom: 3rem;}
+          [data-testid="stAppDeployButton"] {display: none;}
+          .st-key-wardip_banner {
+              padding: clamp(1.05rem, 2.9vw, 2.25rem);
+              background: linear-gradient(120deg, #103f50 5%, #104f60 63%, #14626a 100%);
+              border-radius: 1rem;
+              border-bottom: 4px solid #53c7b3;
+              color: white;
+          }
+          .wardip-brand {display: flex; align-items: center; gap: clamp(.9rem, 2.5vw, 2rem);}
+          .wardip-brand img {width: clamp(96px, 15vw, 172px); height: auto; flex: none;}
+          .wardip-brand h1 {
+              margin: 0; padding: 0; color: #fff; font-size: clamp(1.5rem, 2.8vw, 2.5rem);
+              font-weight: 740; line-height: 1.1; letter-spacing: -.025em;
+          }
+          .wardip-brand p {margin: .55rem 0 0; color: #def1f1; font-size: .95rem;}
+          .st-key-wardip_update_panel {
+              background: #112f3d66; border: 1px solid #9ed3d04a; border-radius: .75rem;
+              padding: .8rem .95rem;
+          }
+          .st-key-wardip_update_panel [data-testid="stVerticalBlock"] {gap: .45rem;}
+          .wardip-context {font-size: .9rem; font-weight: 650; color: #e5f5f3;}
+          .wardip-status {color: #ddedee; font-size: .83rem; line-height: 1.35;}
+          .st-key-wardip_refresh button {
+              min-height: 2.65rem; background: #e5faf3; color: #12423d; border-color: transparent;
+              border-radius: .55rem; font-weight: 700;
+          }
+          .st-key-wardip_refresh button:hover {background: #c7f3e5; color: #12423d; border-color: transparent;}
+          .st-key-wardip_activity_selector, .st-key-wardip_navigation {
+              background: #fff; border: 1px solid #dbe6e9; border-radius: .85rem;
+              padding: .65rem .85rem;
+          }
+          .st-key-wardip_activity_selector {border-left: 4px solid #258c7c;}
+          :is(.st-key-wardip_activity_selector,.st-key-wardip_navigation) [role="radiogroup"] {
+              display: flex; flex-wrap: wrap; gap: .35rem .45rem;
+          }
+          :is(.st-key-wardip_activity_selector,.st-key-wardip_navigation) [role="radiogroup"] label {
+              min-height: 2.5rem; margin: 0; padding: .35rem .7rem; background: #f1f6f7;
+              color: #163c49; border: 1px solid transparent; border-radius: .5rem;
+              cursor: pointer; transition: background-color .15s, border-color .15s;
+          }
+          :is(.st-key-wardip_activity_selector,.st-key-wardip_navigation) [role="radiogroup"] label:hover {
+              background: #e7f3f0; border-color: #91c9bb;
+          }
+          :is(.st-key-wardip_activity_selector,.st-key-wardip_navigation) [role="radiogroup"] label:has(input:checked) {
+              color: #fff; background: #0f5c53; border-color: #0f5c53; font-weight: 700;
+          }
+          :is(.st-key-wardip_activity_selector,.st-key-wardip_navigation) [role="radiogroup"] label:focus-within,
+          .st-key-wardip_refresh button:focus-visible {
+              outline: 2px solid #258c7c; outline-offset: 2px;
+          }
+          :is(.st-key-wardip_activity_selector,.st-key-wardip_navigation) [role="radiogroup"]
+            label > div > div:first-child:has(+ [data-testid="stMarkdownContainer"]) {
+              display: none;
+          }
+          :is(.st-key-wardip_activity_selector,.st-key-wardip_navigation) [role="radiogroup"] label p {
+              margin: 0; font-size: .91rem;
+          }
+          @media (max-width: 680px) {
+              .stMainBlockContainer {padding-top: 3.9rem;}
+              .wardip-brand {flex-wrap: wrap; gap: .55rem;}
+              .wardip-brand img {width: 112px;}
+              .wardip-brand p {margin-top: .35rem;}
+              .st-key-wardip_activity_selector, .st-key-wardip_navigation {padding: .6rem;}
+          }
+        </style>
+    """)
+
+
+def header(activity: str) -> tuple[bool, st.delta_generator.DeltaGenerator]:
     logo_file = SYSTEM / "assets" / "wardip-logo-transparent-300.png"
     logo = ""
     if logo_file.is_file():
         logo_data = base64.b64encode(logo_file.read_bytes()).decode("ascii")
         logo = f'<img alt="WARDIP Guiné-Bissau" src="data:image/png;base64,{logo_data}">'
 
-    st.html(f"""
-        <style>
-          .stMainBlockContainer {{max-width: 1380px; padding-top: 4.35rem; padding-bottom: 3rem;}}
-          [data-testid="stAppDeployButton"] {{display:none;}}
-          .wardip-hero {{display:flex; gap:clamp(1rem,3vw,2.5rem); align-items:center;
-              padding:clamp(1.2rem,3vw,2.3rem); color:#fff; background:#0F4C5C;
-              border-radius:.75rem; border-bottom:5px solid #2A9D8F;}}
-          .wardip-hero img {{width:clamp(110px,17vw,190px); height:auto; flex:none;}}
-          .wardip-hero h1 {{color:#fff; font-size:clamp(1.45rem,3vw,2.35rem);
-              line-height:1.15; margin:0; padding:0;}}
-          .wardip-hero p {{color:#E8F4F6; margin:.45rem 0 0;}}
-          @media(max-width:580px) {{
-              .wardip-hero {{align-items:flex-start; flex-direction:column; gap:.7rem;}}
-          }}
-        </style>
-        <header class="wardip-hero">
-          {logo}
-          <div><h1>Painel de monitorização WARDIP</h1>
-          <p>Guiné-Bissau · Formações, seguimento e Startup</p></div>
+    brand, action = st.columns([2.7, 1.3], vertical_alignment="center")
+    brand.html(f"""
+        <header class="wardip-brand">
+            {logo}
+            <div><h1>Painel de monitorização</h1>
+            <p>Formações, seguimento e Startup</p></div>
         </header>
     """)
+    with action.container(key="wardip_update_panel"):
+        st.html(f'<div class="wardip-context">{escape(activity)}</div>')
+        refresh_clicked = st.button(
+            "Atualizar dados", key="wardip_refresh", icon=":material/refresh:",
+            type="primary", width="stretch",
+        )
+        freshness = st.empty()
+    return refresh_clicked, freshness
 
 
 def load_host_token() -> None:
@@ -158,46 +226,46 @@ def activity_snapshot(is_startup: bool) -> dict | None:
         return None
 
 
-def show_freshness(bundle: dict | None) -> None:
-    if not bundle:
-        return
-    generated_at = str(bundle.get("meta", {}).get("generated_at", ""))
+def freshness_label(bundle: dict | None) -> str:
+    generated_at = str((bundle or {}).get("meta", {}).get("generated_at", ""))
     if not generated_at:
-        return
+        return "Sem atualização registada"
     try:
         value = datetime.fromisoformat(generated_at.removesuffix(" UTC"))
         generated_at = value.strftime("%d/%m/%Y às %H:%M")
     except ValueError:
         pass
-    st.caption(f"Última atualização desta atividade · {generated_at}")
+    return f"Atualizado em {generated_at}"
 
 
 def main() -> None:
-    header()
-    activity = st.radio("Escolha a atividade", [TRAINING_ACTIVITY, STARTUP_ACTIVITY], horizontal=True)
+    apply_styles()
+    banner = st.container(key="wardip_banner")
+    with st.container(key="wardip_activity_selector"):
+        activity = st.radio(
+            "Atividade", [TRAINING_ACTIVITY, STARTUP_ACTIVITY], horizontal=True, key="wardip_activity",
+        )
     is_startup = activity == STARTUP_ACTIVITY
     activity_key = "startup" if is_startup else "training"
     pdf_key = f"prepared_pdf_{activity_key}"
-    st.caption(
-        "Inscrições no programa e perfil dos participantes."
-        if is_startup else "Inscrições, conclusões e resultados do seguimento aos seis meses."
-    )
-    if st.button(f"Atualizar dados · {activity}", type="primary"):
+
+    with banner:
+        refresh_clicked, freshness = header(activity)
+    if refresh_clicked:
         update_kobo(activity, is_startup, pdf_key)
 
-    freshness = st.empty()
     if is_startup:
         pages = [STARTUP_REGISTRATION_PAGE, PDF_PAGE]
     else:
         overview, *details = TRAINING_PAGE_VIEWS
         pages = [overview, PDF_PAGE, *details, FILES_PAGE]
-    page = st.radio(f"Consultar · {activity}", pages, horizontal=True, key=f"{activity_key}_page")
+    with st.container(key="wardip_navigation"):
+        page = st.radio("Consultar", pages, horizontal=True, key=f"{activity_key}_page")
     if page == PDF_PAGE:
         report_page(activity, is_startup, pdf_key)
 
     bundle = activity_snapshot(is_startup)
-    with freshness.container():
-        show_freshness(bundle)
+    freshness.html(f'<div class="wardip-status" role="status">{escape(freshness_label(bundle))}</div>')
     if page == FILES_PAGE:
         files_page()
     elif page != PDF_PAGE:
