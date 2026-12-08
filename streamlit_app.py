@@ -9,9 +9,11 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import streamlit as st
+from PIL import Image, ImageOps
 
 
 SYSTEM = Path(__file__).resolve().parent / "wardip"
+LOGO_PATH = SYSTEM / "assets" / "wardip-logo-transparent-300.png"
 sys.path.insert(0, str(SYSTEM / "scripts"))
 
 from wardip_web_service import (
@@ -21,7 +23,21 @@ from wardip_web_service import (
 from wardip_web_views import TRAINING_PAGE_VIEWS, startup
 
 
-st.set_page_config(page_title="WARDIP | Painel de monitorização", layout="wide", initial_sidebar_state="collapsed")
+def wardip_favicon() -> Image.Image | None:
+    if not LOGO_PATH.is_file():
+        return None
+    with Image.open(LOGO_PATH) as logo:
+        # The emblem is the first 87 pixels of the 300 px wide wordmark.
+        emblem = logo.convert("RGBA").crop((0, 0, 87, logo.height))
+        return ImageOps.pad(emblem, (64, 64), method=Image.Resampling.LANCZOS)
+
+
+st.set_page_config(
+    page_title="WARDIP | Painel de monitorização",
+    page_icon=wardip_favicon(),
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
 
 TRAINING_ACTIVITY = "Formações e seguimento"
 STARTUP_ACTIVITY = "Startup"
@@ -104,10 +120,9 @@ def apply_styles() -> None:
 
 
 def header(activity: str) -> tuple[bool, st.delta_generator.DeltaGenerator]:
-    logo_file = SYSTEM / "assets" / "wardip-logo-transparent-300.png"
     logo = ""
-    if logo_file.is_file():
-        logo_data = base64.b64encode(logo_file.read_bytes()).decode("ascii")
+    if LOGO_PATH.is_file():
+        logo_data = base64.b64encode(LOGO_PATH.read_bytes()).decode("ascii")
         logo = f'<img alt="WARDIP Guiné-Bissau" src="data:image/png;base64,{logo_data}">'
 
     brand, action = st.columns([2.7, 1.3], vertical_alignment="center")
