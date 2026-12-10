@@ -108,12 +108,32 @@ def apply_styles() -> None:
           :is(.st-key-wardip_activity_selector,.st-key-wardip_navigation) [role="radiogroup"] label p {
               margin: 0; font-size: .91rem;
           }
+          .wardip-table-guide {
+              display: flex; align-items: baseline; gap: .55rem;
+              padding: .55rem .8rem; border: 1px solid #d6e7e3;
+              border-left: 3px solid #258c7c; border-radius: .5rem;
+              background: #eef6f5; color: #25464f; font-size: .86rem;
+          }
+          .wardip-guide-icon {color: #0f5c53; font-weight: 700;}
+          .wardip-table-guide p {margin: 0; font-size: inherit; line-height: 1.45;}
+          .wardip-table-guide strong {display: inline-block; margin-right: .3rem; color: #124e51;}
+          .wardip-table-guide summary {width: fit-content; color: #0f5c53; cursor: pointer;}
+          .wardip-table-guide details {margin-top: .22rem;}
+          .wardip-table-guide summary:focus-visible {outline: 2px solid #258c7c; outline-offset: 2px;}
+          .wardip-table-guide dl {
+              display: grid; grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr);
+              gap: .35rem .8rem; margin: .45rem 0 .1rem;
+          }
+          .wardip-table-guide dt {font-weight: 650;}
+          .wardip-table-guide dd {margin: 0;}
           @media (max-width: 680px) {
               .stMainBlockContainer {padding-top: 3.9rem;}
               .wardip-brand {flex-wrap: wrap; gap: .55rem;}
               .wardip-brand img {width: 112px;}
               .wardip-brand p {margin-top: .35rem;}
               .st-key-wardip_activity_selector, .st-key-wardip_navigation {padding: .6rem;}
+              .wardip-table-guide dl {display: block;}
+              .wardip-table-guide dd + dt {margin-top: .3rem;}
           }
         </style>
     """)
@@ -171,8 +191,14 @@ def report_page(activity: str, is_startup: bool, pdf_key: str) -> None:
     today = datetime.now(ZoneInfo("Africa/Bissau")).date()
 
     first, second = st.columns(2)
-    start = first.date_input("Data inicial", today.replace(month=1, day=1), format="DD/MM/YYYY", key=f"{pdf_key}_start")
-    end = second.date_input("Data final", today, format="DD/MM/YYYY", key=f"{pdf_key}_end")
+    start = first.date_input(
+        "Data inicial", today.replace(month=1, day=1), format="DD/MM/YYYY", key=f"{pdf_key}_start",
+        help="Primeiro dia do período de submissão no Kobo. A data escolhida está incluída.",
+    )
+    end = second.date_input(
+        "Data final", today, format="DD/MM/YYYY", key=f"{pdf_key}_end",
+        help="Último dia do período de submissão no Kobo. A data escolhida está incluída.",
+    )
     prepare = st.button("Preparar PDF", type="primary")
 
     if prepare:

@@ -27,7 +27,7 @@ try:
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import mm
-    from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 except ModuleNotFoundError:
     requirements_path = Path(__file__).resolve().parents[1] / "requirements.txt"
     installation = subprocess.run(
@@ -44,7 +44,7 @@ except ModuleNotFoundError:
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import mm
-    from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -202,6 +202,23 @@ def paragraph(value: object, style: ParagraphStyle) -> Paragraph:
     return Paragraph(safe, style)
 
 
+def print_note(message: str, styles) -> Table:
+    """Nota curta de leitura, visível no PDF e compacta para não criar páginas soltas."""
+    note = Table(
+        [[paragraph(f"Como ler. {message}", styles["WardipSmall"])]],
+        colWidths=[255 * mm],
+    )
+    note.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F4F8F9")),
+        ("BOX", (0, 0), (-1, -1), 0.45, colors.HexColor("#B9C9CE")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 2 * mm),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 2 * mm),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.5 * mm),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5 * mm),
+    ]))
+    return note
+
+
 def payload_records(payload: object) -> list[dict[str, object]]:
     """Converte um payload {columns, rows} numa lista, tolerando payload vazio."""
     if not isinstance(payload, dict):
@@ -295,7 +312,12 @@ def add_startup_section(
         ("TOPPADDING", (0, 0), (-1, -1), 2 * mm),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 2 * mm),
     ]))
-    story.extend([summary_table, Spacer(1, 4 * mm)])
+    startup_note = print_note(
+        "As percentagens usam todas as inscrições válidas. Género e deficiência são declarados na inscrição. "
+        "As submissões recebidas incluem os registos repetidos.",
+        styles,
+    )
+    story.extend([summary_table, Spacer(1, 2 * mm), startup_note, Spacer(1, 3 * mm)])
     if not total:
         story.append(Paragraph("Ainda não há inscrições de Startup no período selecionado.", styles["WardipSubtitle"]))
         return
@@ -498,13 +520,13 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
     ]))
     story.extend([special_table, Spacer(1, 3 * mm)])
 
-    note = (
-        "Criterio temporal: inscricoes nas formacoes, avaliacoes e respostas de seguimento sao filtradas pela data de submissao no Kobo. "
-        "O dashboard PDF usa a base operacional validada mais recente e nao altera dados no Kobo."
+    overview_note = print_note(
+        "Uma pessoa pode ter inscrições ou conclusões em vários cursos. As percentagens usam o total de inscrições "
+        "ou de conclusões, consoante a fase. A deficiência é identificada na inscrição. "
+        "O período usa a data de submissão no Kobo.",
+        styles,
     )
-    note_box = Table([[Paragraph(note, styles["WardipSmall"])]], colWidths=[255 * mm])
-    note_box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FFF7E6")), ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#E4C875")), ("PADDING", (0, 0), (-1, -1), 3 * mm)]))
-    story.append(note_box)
+    story.append(overview_note)
 
     level_final_total = sum(int(row["finalistas_total"]) for row in level_rows)
     level_def_total = sum(int(row.get("def_finalistas_total") or 0) for row in level_rows)
@@ -627,6 +649,14 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
         f"{digital_totals['finalistas_total']} finalistas",
         styles["WardipSubtitle"],
     ))
+    story.extend([
+        print_note(
+            "As colunas contam inscrições e conclusões por curso e género. "
+            "Uma pessoa pode aparecer em vários cursos.",
+            styles,
+        ),
+        Spacer(1, 2 * mm),
+    ])
     digital_data = [[paragraph(label, styles["WardipHeaderCell"]) for label in [
         "Curso", "Nivel", "H inscritos", "M inscritas", "Outros", "Total inscritos",
         "H conclusoes", "M conclusoes", "Outros", "Total conclusoes",
@@ -666,6 +696,14 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
         f"{digital_totals['def_finalistas_total']} conclusoes de pessoas com deficiencia",
         styles["WardipSubtitle"],
     ))
+    story.extend([
+        print_note(
+            "A percentagem divide as inscrições ou conclusões com deficiência identificada pelo total da mesma "
+            "fase e do mesmo curso.",
+            styles,
+        ),
+        Spacer(1, 2 * mm),
+    ])
     digital_disability_data = [[paragraph(label, styles["WardipHeaderCell"]) for label in [
         "Curso", "Nivel", "H inscritos", "M inscritas", "Outros", "Total inscritos",
         "H conclusoes", "M conclusoes", "Outros", "Total conclusoes",
@@ -746,7 +784,13 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
             styles["WardipSubtitle"],
         ),
         coverage_table,
-        Spacer(1, 4 * mm),
+        Spacer(1, 2 * mm),
+        print_note(
+            "Conta-se uma resposta por pessoa e curso. A cobertura divide o número de elegíveis que responderam "
+            "pelo total de elegíveis. Género e deficiência vêm do registo associado.",
+            styles,
+        ),
+        Spacer(1, 3 * mm),
     ])
     if consent_refused:
         story.append(Paragraph(
@@ -798,7 +842,17 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
             ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#E4F5F0")), ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#B6C8CD")),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 3 * mm),
         ]))
-        story.extend([Paragraph("Resultados do seguimento", styles["WardipSubtitle"]), outcome_cards, Spacer(1, 4 * mm)])
+        story.extend([
+            Paragraph("Resultados do seguimento", styles["WardipSubtitle"]),
+            print_note(
+                "A percentagem divide quem reportou o resultado pelo número de respostas válidas à pergunta. "
+                "Os resultados são declarados por quem respondeu ao seguimento.",
+                styles,
+            ),
+            Spacer(1, 2 * mm),
+            outcome_cards,
+            Spacer(1, 4 * mm),
+        ])
 
         demographic_data = [[paragraph(label, styles["WardipHeaderCell"]) for label in [
             "Base de respondentes", "Homens", "Mulheres", "Outro / nao declarado", "Genero nao identificado", "Duplicados removidos",
@@ -819,6 +873,14 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
         results_by_level_code = {(text(row.get("level")), text(row.get("code"))): row for row in level_result_rows}
         if level_demographic_rows:
             story.extend([PageBreak(), Paragraph("Seguimento por nivel e genero", styles["WardipSection"])])
+            story.extend([
+                print_note(
+                    "O nível corresponde ao curso indicado no seguimento e o género vem do registo associado. "
+                    "As percentagens usam as respostas válidas à pergunta dentro de cada nível.",
+                    styles,
+                ),
+                Spacer(1, 2 * mm),
+            ])
             level_followup_data = [[paragraph(label, styles["WardipHeaderCell"]) for label in [
                 "Nivel", "Respondentes", "Homens", "Mulheres", "Outros", "Nao identificado", "Novo emprego", "Aplicou competencias", "Novo rendimento", "Melhorou competencias",
             ]]]
@@ -853,6 +915,14 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
         disability_level_rows = payload_records(followup_analysis.get("disability_by_level"))
         if disability_total or disability_unknown or disability_outcome_rows or disability_comparison_rows:
             story.extend([PageBreak(), Paragraph("Deficiencia no seguimento", styles["WardipSection"])])
+            story.extend([
+                print_note(
+                    "O resumo usa as respostas com situação de deficiência identificada no registo. "
+                    "Os resultados usam as respostas válidas à pergunta dentro de cada grupo.",
+                    styles,
+                ),
+                Spacer(1, 2 * mm),
+            ])
             disability_summary = [[paragraph(label, styles["WardipHeaderCell"]) for label in [
                 "Com deficiencia", "Homens", "Mulheres", "Outros", "Deficiencia nao identificada",
             ]], [
@@ -861,14 +931,18 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
                 str(followup_int("disability_other")), str(disability_unknown),
             ]]
             disability_summary_table = Table(disability_summary, colWidths=[51 * mm] * 5)
+            disability_padding = [
+                ("TOPPADDING", (0, 0), (-1, -1), 1 * mm),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 1 * mm),
+            ]
             disability_summary_table.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#7A5195")), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                 ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#F2EAF7")), ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#C7B4D3")),
-                ("ALIGN", (0, 1), (-1, -1), "CENTER"), ("TOPPADDING", (0, 0), (-1, -1), 2 * mm), ("BOTTOMPADDING", (0, 0), (-1, -1), 2 * mm),
+                ("ALIGN", (0, 1), (-1, -1), "CENTER"), *disability_padding,
             ]))
             story.append(disability_summary_table)
             if disability_level_rows:
-                story.extend([Spacer(1, 4 * mm), Paragraph("Respondentes com deficiencia por nivel", styles["WardipSubtitle"])])
+                story.extend([Spacer(1, 1.5 * mm), Paragraph("Respondentes com deficiencia por nivel", styles["WardipSubtitle"])])
                 level_disability_data = [[paragraph(label, styles["WardipHeaderCell"]) for label in [
                     "Nivel", "Homens", "Mulheres", "Outros", "Genero nao identificado", "Total",
                 ]]]
@@ -884,10 +958,11 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
                     ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#7A5195")), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                     ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#F2EAF7")), ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#C7B4D3")),
                     ("ALIGN", (1, 1), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    *disability_padding,
                 ]))
                 story.append(level_disability_table)
             if disability_outcome_rows:
-                story.extend([Spacer(1, 4 * mm), Paragraph("Resultados das pessoas com deficiencia", styles["WardipSubtitle"])])
+                story.extend([Spacer(1, 1.5 * mm), Paragraph("Resultados das pessoas com deficiencia", styles["WardipSubtitle"])])
                 keys = ["indicator", "homens", "mulheres", "outros", "nao_identificado", "positive", "valid", "percent"]
                 labels = {"indicator": "Indicador", "homens": "Homens", "mulheres": "Mulheres", "outros": "Outros", "nao_identificado": "Genero nao identificado", "positive": "Positivos", "valid": "Respostas validas", "percent": "%"}
                 data = [[paragraph(labels[key], styles["WardipHeaderCell"]) for key in keys]]
@@ -904,10 +979,10 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
                     ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#7A5195")), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                     ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#F2EAF7")), ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#C7B4D3")),
                     ("ALIGN", (1, 1), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    *disability_padding,
                 ]))
                 story.append(disability_outcome_table)
             if disability_comparison_rows:
-                story.extend([Spacer(1, 4 * mm), Paragraph("Comparacao dos resultados", styles["WardipSubtitle"])])
                 comparison_data = [[paragraph(label, styles["WardipHeaderCell"]) for label in [
                     "Indicador", "Com deficiencia", "Sem deficiencia", "Situacao nao identificada",
                 ]]]
@@ -923,10 +998,25 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
                     ("BACKGROUND", (0, 0), (-1, 0), NAVY), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                     ("BACKGROUND", (0, 1), (-1, -1), LIGHT_GREY), ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#B6C8CD")),
                     ("ALIGN", (1, 1), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    *disability_padding,
                 ]))
-                story.append(comparison_table)
+                story.append(KeepTogether([
+                    Spacer(1, 1.5 * mm),
+                    Paragraph("Comparação dos resultados por situação de deficiência", styles["WardipSubtitle"]),
+                    comparison_table,
+                    Spacer(1, 1.5 * mm),
+                    print_note("Cada percentagem usa as respostas válidas à pergunta dentro da situação indicada.", styles),
+                ]))
 
-    story.extend([PageBreak(), Paragraph("Cursos que precisam de atencao", styles["WardipSection"])])
+    story.extend([
+        PageBreak(),
+        Paragraph("Cursos que precisam de atencao", styles["WardipSection"]),
+        print_note(
+            "O alerta aplica-se a cursos com pelo menos uma inscrição válida e menos de 10 no período.",
+            styles,
+        ),
+        Spacer(1, 2 * mm),
+    ])
     alert_data = [[paragraph(label, styles["WardipHeaderCell"]) for label in ["Curso", "Polo", "Inscritos", "Estado"]]]
     if low_courses.empty:
         alert_data.append([paragraph("Nenhum curso com menos de 10 inscritos no periodo.", styles["WardipCell"]), "", "", ""])
@@ -942,7 +1032,16 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
     ]))
     story.append(alert_table)
 
-    story.extend([PageBreak(), Paragraph("Cursos com datas diferentes", styles["WardipSection"])])
+    story.extend([
+        PageBreak(),
+        Paragraph("Cursos com datas diferentes", styles["WardipSection"]),
+        print_note(
+            "As contagens mostram quantas datas de início e fim diferentes foram declaradas para o mesmo curso. "
+            "Podem representar várias edições ou uma inconsistência que precisa de confirmação.",
+            styles,
+        ),
+        Spacer(1, 2 * mm),
+    ])
     date_data = [[paragraph(label, styles["WardipHeaderCell"]) for label in ["Curso", "Polo", "Inicios distintos", "Fins distintos"]]]
     if date_alerts.empty:
         date_data.append([paragraph("Nenhum alerta de datas no periodo.", styles["WardipCell"]), "", "", ""])
@@ -958,7 +1057,16 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
     ]))
     story.append(date_table)
 
-    story.extend([PageBreak(), Paragraph("Resumo de todos os cursos", styles["WardipSection"])])
+    story.extend([
+        PageBreak(),
+        Paragraph("Resumo de todos os cursos", styles["WardipSection"]),
+        print_note(
+            "A coluna Pessoas conta cada participante uma vez dentro do curso. "
+            "A satisfação e a recomendação usam as respostas válidas das avaliações.",
+            styles,
+        ),
+        Spacer(1, 2 * mm),
+    ])
     table_data = [[paragraph(label, styles["WardipHeaderCell"]) for label in ["Polo", "Programa", "Curso", "Inscritos", "Pessoas", "Conclusoes", "Satisfacao", "Recomendam"]]]
     if courses.empty:
         table_data.append([paragraph("Nao existem dados no periodo selecionado.", styles["WardipCell"])] + [""] * 7)
