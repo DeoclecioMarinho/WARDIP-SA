@@ -8,6 +8,45 @@ from course_levels import course_level
 
 
 LEVEL_ORDER = ["Basico", "Basico-Intermedio", "Intermedio", "Intermedio-Avancado", "Avancado", "Nao informado"]
+LEVEL_NAMES = {
+    "Basico": "Básico",
+    "Basico-Intermedio": "Básico-Intermédio",
+    "Intermedio": "Intermédio",
+    "Intermedio-Avancado": "Intermédio-Avançado",
+    "Avancado": "Avançado",
+    "Nao informado": "Sem nível definido",
+}
+LEVEL_BREAKDOWN_HEADERS = ("Nível", "Total", "Homens", "Mulheres", "Outro / não declarado", "Com deficiência")
+LEVEL_DISABILITY_HEADERS = ("Nível", "Homens", "Mulheres", "Outro / não declarado", "Total com deficiência")
+LEVEL_PERCENT_NOTE = (
+    "As percentagens usam o total de conclusões ou de inscrições do próprio nível. "
+    "A deficiência confirmada já está incluída no total e na desagregação por género. "
+    "O traço indica que não há base para calcular a percentagem. Uma pessoa pode aparecer em mais de um curso."
+)
+
+
+def level_breakdown_rows(
+    level_rows: Iterable[Mapping[str, object]], stage: str, *, disability_only: bool = False,
+) -> list[tuple[str, ...]]:
+    """Format both views with the same denominator for each stage and level."""
+    rows = []
+    for row in level_rows:
+        level = str(row.get("level") or "Nao informado")
+        level_name = LEVEL_NAMES.get(level, level)
+        total = int(row.get(f"{stage}_total") or 0)
+
+        def cell(key: str) -> str:
+            count = int(row.get(key) or 0)
+            percent = f"{count / total:.1%}".replace(".", ",") if total else "—"
+            label = f"{count:,}".replace(",", "\u202f")
+            return f"{label} ({percent})"
+
+        prefix = f"def_{stage}" if disability_only else stage
+        groups = tuple(cell(f"{prefix}_{group}") for group in ("homens", "mulheres", "outros"))
+        disability = cell(f"def_{stage}_total")
+        cells = groups if disability_only else (f"{total:,}".replace(",", "\u202f"), *groups)
+        rows.append((level_name, *cells, disability))
+    return rows
 
 
 def aggregate_levels(

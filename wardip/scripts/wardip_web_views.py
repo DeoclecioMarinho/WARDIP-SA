@@ -11,7 +11,15 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
-from analise_niveis import LEVEL_ORDER, aggregate_levels
+from analise_niveis import (
+    LEVEL_BREAKDOWN_HEADERS,
+    LEVEL_DISABILITY_HEADERS,
+    LEVEL_NAMES,
+    LEVEL_ORDER,
+    LEVEL_PERCENT_NOTE,
+    aggregate_levels,
+    level_breakdown_rows,
+)
 from competencias_digitais import aggregate_by_course, totals
 from course_levels import course_level
 
@@ -24,14 +32,6 @@ WOMEN = "#94475B"
 OTHER = "#6D597A"
 PURPLE = "#744E87"
 ALERT = "#A94C34"
-LEVEL_NAMES = {
-    "Basico": "Básico",
-    "Basico-Intermedio": "Básico–Intermédio",
-    "Intermedio": "Intermédio",
-    "Intermedio-Avancado": "Intermédio–Avançado",
-    "Avancado": "Avançado",
-    "Nao informado": "Sem nível definido",
-}
 COURSE_STATUS = {
     "Inscricoes sem evidencia de inicio": "Inscrições recebidas",
     "Sem inscricoes": "Sem inscrições",
@@ -148,7 +148,7 @@ def show_cards(cards: list[Card], columns: int = 4) -> None:
     """)
 
 
-def show_table(rows: list[tuple], headers: list[str], empty: str = "Sem dados para apresentar.") -> None:
+def show_table(rows: list[tuple], headers: list[str] | tuple[str, ...], empty: str = "Sem dados para apresentar.") -> None:
     if not rows:
         st.info(empty)
         return
@@ -226,6 +226,23 @@ def levels(bundle: Record) -> None:
     evaluations = bundle_table(bundle, "evaluations_clean")
     if not level_rows or "def_finalistas_total" not in level_rows[0]:
         level_rows = aggregate_levels(bundle_table(bundle, "registrations_clean"), evaluations)
+    stage_label = st.radio("Ver por nível", ["Conclusões", "Inscrições"], horizontal=True, key="level_stage")
+    stage = "finalistas" if stage_label == "Conclusões" else "inscritos"
+    show_table(level_breakdown_rows(level_rows, stage), LEVEL_BREAKDOWN_HEADERS)
+    st.caption(LEVEL_PERCENT_NOTE)
+
+    st.subheader("Deficiência confirmada por género")
+    st.caption("As percentagens usam a mesma base da primeira tabela.")
+    show_table(level_breakdown_rows(level_rows, stage, disability_only=True), LEVEL_DISABILITY_HEADERS)
+
+    flagged_levels = [
+        level_label(row.get("level"))
+        for row in level_rows if number(row, "def_finalistas_total") > number(row, "def_inscritos_total")
+    ]
+    if flagged_levels:
+        st.warning("Há mais conclusões do que inscrições com deficiência identificada nos níveis "
+                   + ", ".join(flagged_levels) + ".")
+
     unknown_courses = Counter(
         row.get("course_label") or row.get("course_code") or "Curso sem nome"
         for row in evaluations
@@ -240,8 +257,7 @@ def levels(bundle: Record) -> None:
     best = max(level_rates, key=level_rates.get, default=None)
     lowest = min(level_rates, key=level_rates.get, default=None)
     most = max(level_rows, key=lambda row: number(row, "finalistas_total"), default={})
-    summary, gender, disability = st.tabs(["Resumo", "Género", "Pessoas com deficiência"])
-    with summary:
+    with st.expander("Ver totais e taxas de conclusão"):
         show_cards([
             ("Conclusões e certificados", fmt_count(completion_total), NAVY),
             ("Pessoas únicas que concluíram", fmt_count(number(kpis, "unique_people_evaluated")), TEAL),
@@ -261,23 +277,6 @@ def levels(bundle: Record) -> None:
             )
             for row in level_rows
         ], ["Nível", "Inscrições", "Conclusões", "Taxa de conclusão", "% das conclusões"])
-        if unknown_courses:
-            with st.expander("Ver cursos sem nível definido", expanded=True):
-                show_table(unknown_courses.most_common(), ["Curso", "Conclusões"])
-    with gender:
-        st.caption("A percentagem usa o total de inscrições ou de conclusões do próprio nível.")
-        for prefix, title in (("inscritos", "Inscrições por género"), ("finalistas", "Conclusões por género")):
-            st.subheader(title)
-            show_table([
-                (
-                    level_label(row.get("level")),
-                    *(count_share(number(row, f"{prefix}_{group}"), number(row, f"{prefix}_total"))
-                      for group in ("homens", "mulheres", "outros")),
-                    number(row, f"{prefix}_total"),
-                )
-                for row in level_rows
-            ], ["Nível", "Homens", "Mulheres", "Outro / não declarado", "Total"])
-    with disability:
         registrations = sum(number(row, "def_inscritos_total") for row in level_rows)
         completions = sum(number(row, "def_finalistas_total") for row in level_rows)
         show_cards([
@@ -285,27 +284,9 @@ def levels(bundle: Record) -> None:
             ("Inscrições de pessoas com deficiência", fmt_count(registrations), PURPLE),
             ("Conclusões de pessoas com deficiência", count_share(completions, completion_total), TEAL),
         ], columns=3)
-        st.caption("O total pode incluir a mesma pessoa em vários cursos. As percentagens usam as inscrições ou conclusões de cada nível.")
-        for prefix, title in (
-            ("inscritos", "Inscrições de pessoas com deficiência"),
-            ("finalistas", "Conclusões de pessoas com deficiência"),
-        ):
-            st.subheader(title)
-            show_table([
-                (
-                    level_label(row.get("level")),
-                    *(number(row, f"def_{prefix}_{group}") for group in ("homens", "mulheres", "outros")),
-                    count_share(number(row, f"def_{prefix}_total"), number(row, f"{prefix}_total")),
-                )
-                for row in level_rows
-            ], ["Nível", "Homens", "Mulheres", "Outro / não declarado", "Total e percentagem"])
-        flagged_levels = [
-            level_label(row.get("level"))
-            for row in level_rows if number(row, "def_finalistas_total") > number(row, "def_inscritos_total")
-        ]
-        if flagged_levels:
-            st.warning("Há mais conclusões do que inscrições com deficiência identificada nos níveis "
-                       + ", ".join(flagged_levels) + ".")
+    if unknown_courses:
+        with st.expander("Ver cursos sem nível definido"):
+            show_table(unknown_courses.most_common(), ["Curso", "Conclusões"])
 
 
 def startup(bundle: Record) -> None:

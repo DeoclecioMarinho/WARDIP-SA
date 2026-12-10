@@ -12,7 +12,13 @@ import pandas as pd
 from competencias_digitais import aggregate_by_course, totals
 from course_levels import course_level
 from seguimento_wardip import analyse_followup
-from analise_niveis import aggregate_levels
+from analise_niveis import (
+    LEVEL_BREAKDOWN_HEADERS,
+    LEVEL_DISABILITY_HEADERS,
+    LEVEL_PERCENT_NOTE,
+    aggregate_levels,
+    level_breakdown_rows,
+)
 from startup_wardip import STARTUP_RAW_NAME, analyse_startup
 
 try:
@@ -502,10 +508,6 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
 
     level_final_total = sum(int(row["finalistas_total"]) for row in level_rows)
     level_def_total = sum(int(row.get("def_finalistas_total") or 0) for row in level_rows)
-    level_def_men = sum(int(row.get("def_finalistas_homens") or 0) for row in level_rows)
-    level_def_women = sum(int(row.get("def_finalistas_mulheres") or 0) for row in level_rows)
-    level_def_other = sum(int(row.get("def_finalistas_outros") or 0) for row in level_rows)
-    mapped_rows = [row for row in level_rows if str(row["level"]) != "Nao informado"]
     levels_with_registrations = sorted(
         (row for row in level_rows if int(row["inscritos_total"])),
         key=lambda row: int(row["finalistas_total"]) / int(row["inscritos_total"]),
@@ -513,6 +515,7 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
     best_level = levels_with_registrations[-1] if levels_with_registrations else None
     weakest_level = levels_with_registrations[0] if levels_with_registrations else None
     largest_level = max(level_rows, key=lambda row: int(row["finalistas_total"])) if level_final_total else None
+    level_names = {str(row["level"]): formatted[0] for row, formatted in zip(level_rows, level_breakdown_rows(level_rows, "finalistas"))}
     unknown_evaluations = evaluations.loc[evaluations.get("course_code", pd.Series(index=evaluations.index, dtype=object)).map(course_level).eq("Nao informado")].copy()
     unknown_courses = []
     if not unknown_evaluations.empty:
@@ -521,117 +524,102 @@ def build_pdf(start_date: pd.Timestamp, end_date: pd.Timestamp, output_path: Pat
             for (code, label), group in unknown_evaluations.groupby(["course_code", "course_label"], dropna=False)
         ]
 
-    story.extend([PageBreak(), Paragraph("Niveis dos cursos - resumo e genero", styles["WardipSection"])])
+    def level_table(headers: tuple[str, ...], rows: list[tuple[str, ...]], widths: list[float], header_color, body_color) -> Table:
+        data = [[paragraph(label, styles["WardipHeaderCell"]) for label in headers]]
+        for row in rows:
+            data.append([paragraph(value.replace("\u202f", " ").replace("—", "-"), styles["WardipCell"]) for value in row])
+        table = Table(data, colWidths=[width * mm for width in widths], repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), header_color), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("BACKGROUND", (0, 1), (-1, -1), body_color), ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#B6C8CD")),
+            ("ALIGN", (1, 1), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 1.25 * mm), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.25 * mm),
+        ]))
+        return table
+
+    story.extend([PageBreak(), Paragraph("Níveis dos cursos - género e deficiência", styles["WardipSection"])])
     level_cards_data = [
-        ("Conclusoes / certificados", level_final_total),
-        ("Pessoas unicas formadas", eval_people),
-        ("Nivel com mais conclusoes", f"{largest_level['level']}: {largest_level['finalistas_total']}" if largest_level else "Sem dados"),
-        ("Melhor taxa de conclusao", f"{best_level['level']}: {percentage(int(best_level['finalistas_total']), int(best_level['inscritos_total']))}" if best_level else "Sem dados"),
-        ("Menor taxa de conclusao", f"{weakest_level['level']}: {percentage(int(weakest_level['finalistas_total']), int(weakest_level['inscritos_total']))}" if weakest_level else "Sem dados"),
-        ("Cursos sem nivel definido", f"{len(unknown_courses)} cursos / {len(unknown_evaluations)} conclusoes"),
+        ("Conclusões / certificados", level_final_total),
+        ("Pessoas únicas formadas", eval_people),
+        ("Nível com mais conclusões", f"{level_names.get(str(largest_level['level']), largest_level['level'])}: {largest_level['finalistas_total']}" if largest_level else "Sem dados"),
+        ("Melhor taxa de conclusão", f"{level_names.get(str(best_level['level']), best_level['level'])}: {percentage(int(best_level['finalistas_total']), int(best_level['inscritos_total']))}" if best_level else "Sem dados"),
+        ("Menor taxa de conclusão", f"{level_names.get(str(weakest_level['level']), weakest_level['level'])}: {percentage(int(weakest_level['finalistas_total']), int(weakest_level['inscritos_total']))}" if weakest_level else "Sem dados"),
+        ("Cursos sem nível definido", f"{len(unknown_courses)} cursos / {len(unknown_evaluations)} conclusões"),
     ]
     level_card_cells = []
     for label, value in level_cards_data:
-        cell = Table([[Paragraph(label, styles["WardipSmall"])], [Paragraph(str(value), styles["WardipCardValueSmall"])]], colWidths=[78 * mm], rowHeights=[8 * mm, 13 * mm])
+        cell = Table([[Paragraph(label, styles["WardipSmall"])], [Paragraph(str(value), styles["WardipCardValueSmall"])]], colWidths=[78 * mm], rowHeights=[7 * mm, 10 * mm])
         cell.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
         level_card_cells.append(cell)
-    level_cards_table = Table([level_card_cells[:3], level_card_cells[3:]], colWidths=[85 * mm] * 3, rowHeights=[24 * mm] * 2)
+    level_cards_table = Table([level_card_cells[:3], level_card_cells[3:]], colWidths=[85 * mm] * 3, rowHeights=[19 * mm] * 2)
     level_cards_table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), LIGHT_TEAL), ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#B9D5DB")),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 3 * mm),
     ]))
-    story.extend([level_cards_table, Spacer(1, 4 * mm)])
+    conclusion_breakdown = level_table(
+        LEVEL_BREAKDOWN_HEADERS, level_breakdown_rows(level_rows, "finalistas"),
+        [43, 25, 39, 39, 55, 54], NAVY, LIGHT_GREY,
+    )
+    registration_breakdown = level_table(
+        LEVEL_BREAKDOWN_HEADERS, level_breakdown_rows(level_rows, "inscritos"),
+        [43, 25, 39, 39, 55, 54], TEAL, LIGHT_TEAL,
+    )
+    story.extend([
+        level_cards_table,
+        Spacer(1, 3 * mm), Paragraph("Conclusões / certificados por nível", styles["WardipSubtitle"]), conclusion_breakdown,
+        Spacer(1, 3 * mm), Paragraph("Inscrições por nível", styles["WardipSubtitle"]), registration_breakdown,
+        Spacer(1, 2 * mm), Paragraph(LEVEL_PERCENT_NOTE, styles["WardipSmall"]),
+    ])
 
-    level_summary_data = [[paragraph(label, styles["WardipHeaderCell"]) for label in [
-        "Nivel", "Inscricoes", "Conclusoes / certificados", "Taxa de conclusao", "% das conclusoes",
-    ]]]
-    for row in level_rows:
-        registered = int(row["inscritos_total"])
-        finalists = int(row["finalistas_total"])
-        label = "Sem nivel definido" if str(row["level"]) == "Nao informado" else row["level"]
-        if str(row["level"]) == "Nao informado" and unknown_courses:
-            label += " - " + "; ".join(item[1] for item in sorted(unknown_courses, key=lambda item: item[2], reverse=True))
-        level_summary_data.append([
-            paragraph(label, styles["WardipCell"]), str(registered), str(finalists),
-            percentage(finalists, registered), percentage(finalists, level_final_total),
-        ])
-    level_summary_table = Table(level_summary_data, colWidths=[68 * mm, 38 * mm, 54 * mm, 46 * mm, 46 * mm], repeatRows=1)
-    level_summary_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), NAVY), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("BACKGROUND", (0, 1), (-1, -1), LIGHT_GREY), ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#B6C8CD")),
-        ("ALIGN", (1, 1), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, -1), 1.5 * mm), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5 * mm),
-    ]))
-    story.extend([level_summary_table, Spacer(1, 4 * mm), Paragraph("Conclusoes por nivel e genero", styles["WardipSubtitle"])])
-    gender_level_data = [[paragraph(label, styles["WardipHeaderCell"]) for label in ["Nivel", "Homens", "Mulheres", "Outros / nao declarado", "Total"]]]
-    for row in level_rows:
-        finalists = int(row["finalistas_total"])
-        label = "Sem nivel definido" if str(row["level"]) == "Nao informado" else row["level"]
-        gender_level_data.append([
-            paragraph(label, styles["WardipCell"]),
-            f"{row['finalistas_homens']} ({percentage(int(row['finalistas_homens']), finalists)})",
-            f"{row['finalistas_mulheres']} ({percentage(int(row['finalistas_mulheres']), finalists)})",
-            f"{row['finalistas_outros']} ({percentage(int(row['finalistas_outros']), finalists)})", str(finalists),
-        ])
-    gender_level_table = Table(gender_level_data, colWidths=[68 * mm, 44 * mm, 44 * mm, 56 * mm, 40 * mm], repeatRows=1)
-    gender_level_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), TEAL), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("BACKGROUND", (0, 1), (-1, -1), LIGHT_TEAL), ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#B6C8CD")),
-        ("ALIGN", (1, 1), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, -1), 1.5 * mm), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5 * mm),
-    ]))
-    story.append(gender_level_table)
-
-    story.extend([PageBreak(), Paragraph("Deficiencia por nivel dos cursos", styles["WardipSection"])])
-    disability_cards = [
-        ("Pessoas unicas inscritas com deficiencia", special_reg_people),
-        ("Participacoes em cursos", int(special_reg_mask.sum())),
-        ("Pessoas formadas com deficiencia", special_eval_people),
-        ("Homens formados", f"{level_def_men} ({percentage(level_def_men, level_def_total)})"),
-        ("Mulheres formadas", f"{level_def_women} ({percentage(level_def_women, level_def_total)})"),
-        ("Peso nas conclusoes", f"{level_def_total} de {level_final_total} ({percentage(level_def_total, level_final_total)})"),
+    story.extend([PageBreak(), Paragraph("Níveis dos cursos - pessoas com deficiência", styles["WardipSection"])])
+    disability_cards_data = [
+        ("Pessoas únicas inscritas com deficiência", special_reg_people),
+        ("Pessoas formadas com deficiência", special_eval_people),
+        ("Peso nas conclusões", f"{level_def_total} de {level_final_total} ({percentage(level_def_total, level_final_total)})"),
     ]
     disability_card_cells = []
-    for label, value in disability_cards:
-        cell = Table([[Paragraph(label, styles["WardipSmall"])], [Paragraph(str(value), styles["WardipCardValue"])]], colWidths=[78 * mm], rowHeights=[7 * mm, 9 * mm])
+    for label, value in disability_cards_data:
+        cell = Table([[Paragraph(label, styles["WardipSmall"])], [Paragraph(str(value), styles["WardipCardValueSmall"])]], colWidths=[78 * mm], rowHeights=[7 * mm, 10 * mm])
         cell.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
         disability_card_cells.append(cell)
-    disability_cards_table = Table([disability_card_cells[:3], disability_card_cells[3:]], colWidths=[85 * mm] * 3, rowHeights=[20 * mm] * 2)
+    disability_cards_table = Table([disability_card_cells], colWidths=[85 * mm] * 3, rowHeights=[19 * mm])
     disability_cards_table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F2EAF7")), ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#C7B4D3")),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 3 * mm),
     ]))
-    story.extend([disability_cards_table, Spacer(1, 4 * mm)])
-    disability_level_data = [[paragraph(label, styles["WardipHeaderCell"]) for label in [
-        "Nivel", "Inscricoes c/ deficiencia", "Conclusoes c/ deficiencia", "Homens", "Mulheres", "Outros", "% das conclusoes do nivel",
-    ]]]
+    disability_conclusions = level_table(
+        LEVEL_DISABILITY_HEADERS, level_breakdown_rows(level_rows, "finalistas", disability_only=True),
+        [47, 50, 50, 62, 46], colors.HexColor("#7A5195"), colors.HexColor("#F2EAF7"),
+    )
+    disability_registrations = level_table(
+        LEVEL_DISABILITY_HEADERS, level_breakdown_rows(level_rows, "inscritos", disability_only=True),
+        [47, 50, 50, 62, 46], colors.HexColor("#68507A"), colors.HexColor("#F5EFF8"),
+    )
+    story.extend([
+        disability_cards_table,
+        Spacer(1, 3 * mm), Paragraph("Conclusões de pessoas com deficiência por nível", styles["WardipSubtitle"]), disability_conclusions,
+        Spacer(1, 3 * mm), Paragraph("Inscrições de pessoas com deficiência por nível", styles["WardipSubtitle"]), disability_registrations,
+        Spacer(1, 2 * mm), Paragraph(LEVEL_PERCENT_NOTE, styles["WardipSmall"]),
+    ])
+
     inconsistency_rows = []
     for row in level_rows:
-        finalists = int(row["finalistas_total"])
-        registered_disabled = int(row.get("def_inscritos_total") or 0)
-        disabled = int(row.get("def_finalistas_total") or 0)
-        label = "Sem nivel definido" if str(row["level"]) == "Nao informado" else row["level"]
-        disability_level_data.append([
-            paragraph(label, styles["WardipCell"]), str(registered_disabled), str(disabled),
-            str(row.get("def_finalistas_homens", 0)), str(row.get("def_finalistas_mulheres", 0)),
-            str(row.get("def_finalistas_outros", 0)), percentage(disabled, finalists),
-        ])
-        if disabled > registered_disabled:
-            inconsistency_rows.append(f"{label}: {disabled} conclusao(oes) e {registered_disabled} inscricao(oes) com deficiencia identificada")
-    disability_level_table = Table(disability_level_data, colWidths=[57 * mm, 43 * mm, 45 * mm, 25 * mm, 25 * mm, 25 * mm, 43 * mm], repeatRows=1)
-    disability_level_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#7A5195")), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#F2EAF7")),
-        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#C7B4D3")),
-        ("ALIGN", (1, 1), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, -1), 2 * mm), ("BOTTOMPADDING", (0, 0), (-1, -1), 2 * mm),
-    ]))
-    story.append(disability_level_table)
+        label = level_names.get(str(row["level"]), str(row["level"]))
+        if int(row.get("def_finalistas_total") or 0) > int(row.get("def_inscritos_total") or 0):
+            inconsistency_rows.append(
+                f"{label}: {int(row.get('def_finalistas_total') or 0)} conclusão(ões) e "
+                f"{int(row.get('def_inscritos_total') or 0)} inscrição(ões) com deficiência identificada"
+            )
+    if unknown_courses:
+        unknown_note = "Cursos sem nível definido: " + "; ".join(
+            f"{label} ({count})" for _, label, count in sorted(unknown_courses, key=lambda item: item[2], reverse=True)
+        )
+        story.extend([Spacer(1, 2 * mm), Paragraph(unknown_note, styles["WardipSmall"])])
     if inconsistency_rows:
-        warning = "Verificar correspondencia entre registo e avaliacao - " + "; ".join(inconsistency_rows) + "."
+        warning = "Verificar correspondência entre registo e avaliação - " + "; ".join(inconsistency_rows) + "."
         warning_box = Table([[Paragraph(warning, styles["WardipSmall"])]], colWidths=[255 * mm])
-        warning_box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FFF0EC")), ("BOX", (0, 0), (-1, -1), 0.5, ORANGE), ("PADDING", (0, 0), (-1, -1), 3 * mm)]))
-        story.extend([Spacer(1, 4 * mm), warning_box])
+        warning_box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FFF0EC")), ("BOX", (0, 0), (-1, -1), 0.5, ORANGE), ("PADDING", (0, 0), (-1, -1), 2 * mm)]))
+        story.extend([Spacer(1, 2 * mm), warning_box])
 
     story.extend([PageBreak(), Paragraph("Cursos de competencias digitais por genero", styles["WardipSection"])])
     story.append(Paragraph(
